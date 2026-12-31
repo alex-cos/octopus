@@ -1,7 +1,6 @@
 package octopus_test
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -29,7 +28,7 @@ func simpleBenchmarkWorker(lc octopus.Lifecycle) error {
 
 func BenchmarkStartStop(b *testing.B) {
 	mgr := quietBenchmarkManager()
-	ctx := context.Background()
+	ctx := b.Context()
 
 	b.ResetTimer()
 	for i := range b.N {
@@ -49,7 +48,7 @@ func BenchmarkStartStop(b *testing.B) {
 
 func BenchmarkConcurrentStartStop(b *testing.B) {
 	mgr := quietBenchmarkManager()
-	ctx := context.Background()
+	ctx := b.Context()
 
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
@@ -68,7 +67,7 @@ func BenchmarkConcurrentStartStop(b *testing.B) {
 }
 
 func BenchmarkShutdownAll(b *testing.B) {
-	ctx := context.Background()
+	ctx := b.Context()
 
 	for range b.N {
 		mgr := quietBenchmarkManager()

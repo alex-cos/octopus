@@ -1,7 +1,6 @@
 package octopus_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -44,7 +43,7 @@ func TestStartStop(t *testing.T) {
 		return nil
 	}
 
-	err := mgr.Start(context.Background(), "w1", worker)
+	err := mgr.Start(t.Context(), "w1", worker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	if !mgr.IsRunning("w1") {
@@ -72,13 +71,13 @@ func TestStartDuplicate(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "dup", simpleWorker)
+	err := mgr.Start(t.Context(), "dup", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
-	defer func() {
+	t.Cleanup(func() {
 		mgr.Stop("dup") //nolint:errcheck
-	}()
+	})
 
-	err = mgr.Start(context.Background(), "dup", simpleWorker)
+	err = mgr.Start(t.Context(), "dup", simpleWorker)
 	if !errors.Is(err, octopus.ErrWorkerAlreadyRunning) {
 		t.Fatalf("expected ErrWorkerAlreadyRunning, got: %v", err)
 	}
@@ -120,7 +119,7 @@ func TestHotSwap(t *testing.T) {
 	}
 
 	// Start generation 1.
-	err := mgr.Start(context.Background(), "svc", workerGen(1))
+	err := mgr.Start(t.Context(), "svc", workerGen(1))
 	assert.NoError(t, err, "Start failed: %v", err)
 	select {
 	case g := <-genReady:
@@ -135,7 +134,7 @@ func TestHotSwap(t *testing.T) {
 	err = mgr.Stop("svc")
 	assert.NoError(t, err, "Stop failed: %v", err)
 
-	err = mgr.Start(context.Background(), "svc", workerGen(2))
+	err = mgr.Start(t.Context(), "svc", workerGen(2))
 	assert.NoError(t, err, "Start failed: %v", err)
 	select {
 	case g := <-genReady:
@@ -160,7 +159,7 @@ func TestShutdownAll(t *testing.T) {
 	const n = 5
 	for i := range n {
 		id := fmt.Sprintf("worker-%d", i)
-		if err := mgr.Start(context.Background(), id, simpleWorker); err != nil {
+		if err := mgr.Start(t.Context(), id, simpleWorker); err != nil {
 			t.Fatalf("Start %s failed: %v", id, err)
 		}
 	}
@@ -192,7 +191,7 @@ func TestShutdownPreventsStart(t *testing.T) {
 
 	mgr.Wait()
 
-	err = mgr.Start(context.Background(), "late", simpleWorker)
+	err = mgr.Start(t.Context(), "late", simpleWorker)
 	if !errors.Is(err, octopus.ErrManagerShutdown) {
 		t.Fatalf("expected ErrManagerShutdown, got: %v", err)
 	}
@@ -209,7 +208,7 @@ func TestWorkerPanic(t *testing.T) {
 		panic("boom!")
 	}
 
-	if err := mgr.Start(context.Background(), "panicker", panicWorker); err != nil {
+	if err := mgr.Start(t.Context(), "panicker", panicWorker); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
 
@@ -219,7 +218,7 @@ func TestWorkerPanic(t *testing.T) {
 	}, 2*time.Second, 10*time.Millisecond, "panicked worker should have been removed from registry")
 
 	// Should be able to re-start with the same ID after panic.
-	if err := mgr.Start(context.Background(), "panicker", simpleWorker); err != nil {
+	if err := mgr.Start(t.Context(), "panicker", simpleWorker); err != nil {
 		t.Fatalf("Re-start after panic failed: %v", err)
 	}
 	err := mgr.Stop("panicker")
@@ -240,7 +239,7 @@ func TestWorkerTimeout(t *testing.T) {
 	}
 
 	err := mgr.Start(
-		context.Background(),
+		t.Context(),
 		"stubborn",
 		stubbornWorker,
 		octopus.WithWorkerTimeout(200*time.Millisecond),
@@ -278,7 +277,7 @@ func TestGlobalTimeout(t *testing.T) {
 
 	for i := range 3 {
 		id := fmt.Sprintf("stubborn-%d", i)
-		err := mgr.Start(context.Background(), id, stubbornWorker, octopus.WithWorkerTimeout(10*time.Second))
+		err := mgr.Start(t.Context(), id, stubbornWorker, octopus.WithWorkerTimeout(10*time.Second))
 		assert.NoError(t, err, "Start failed: %v", err)
 	}
 
@@ -311,7 +310,7 @@ func TestConcurrentStartStop(t *testing.T) {
 			defer wg.Done()
 			id := fmt.Sprintf("concurrent-%d", n)
 
-			err := mgr.Start(context.Background(), id, simpleWorker)
+			err := mgr.Start(t.Context(), id, simpleWorker)
 			if err != nil {
 				return // may get ErrManagerShutdown or duplicate, that's ok
 			}
@@ -340,9 +339,9 @@ func TestWait(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "w1", simpleWorker)
+	err := mgr.Start(t.Context(), "w1", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
-	err = mgr.Start(context.Background(), "w2", simpleWorker)
+	err = mgr.Start(t.Context(), "w2", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	done := make(chan struct{})
@@ -383,7 +382,7 @@ func TestWorkerSelfExit(t *testing.T) {
 		return errors.New("done on my own")
 	}
 
-	err := mgr.Start(context.Background(), "self-exit", selfExitWorker)
+	err := mgr.Start(t.Context(), "self-exit", selfExitWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	// Wait for the worker to exit and be cleaned up from the registry.
@@ -392,7 +391,7 @@ func TestWorkerSelfExit(t *testing.T) {
 	}, 2*time.Second, 10*time.Millisecond, "self-exited worker should have been removed from registry")
 
 	// Should be able to restart with the same ID.
-	if err := mgr.Start(context.Background(), "self-exit", simpleWorker); err != nil {
+	if err := mgr.Start(t.Context(), "self-exit", simpleWorker); err != nil {
 		t.Fatalf("Re-start after self-exit failed: %v", err)
 	}
 	err = mgr.Stop("self-exit")
@@ -408,7 +407,7 @@ func TestWorkersListSorted(t *testing.T) {
 
 	ids := []string{"charlie", "alpha", "bravo"}
 	for _, id := range ids {
-		err := mgr.Start(context.Background(), id, simpleWorker)
+		err := mgr.Start(t.Context(), id, simpleWorker)
 		assert.NoError(t, err, "Start failed: %v", err)
 	}
 
@@ -445,7 +444,7 @@ func TestLifecycleIsStopping(t *testing.T) {
 		return nil
 	}
 
-	err := mgr.Start(context.Background(), "detector", worker)
+	err := mgr.Start(t.Context(), "detector", worker)
 	assert.NoError(t, err, "Start failed: %v", err)
 	err = mgr.Stop("detector")
 	assert.NoError(t, err, "Stop failed: %v", err)
@@ -469,7 +468,7 @@ func TestShutdownAllIdempotent(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "w1", simpleWorker)
+	err := mgr.Start(t.Context(), "w1", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	// Call ShutdownAll multiple times — should not panic or error.
@@ -506,7 +505,7 @@ func TestWaitFor(t *testing.T) {
 
 	// WaitFor on a running worker — should block until it exits.
 	errCh := make(chan error, 1)
-	err = mgr.Start(context.Background(), "tracked", func(lc octopus.Lifecycle) error {
+	err = mgr.Start(t.Context(), "tracked", func(lc octopus.Lifecycle) error {
 		<-lc.Done()
 		return errors.New("tracked error")
 	})
@@ -539,7 +538,7 @@ func TestWaitForNotFoundAfterExit(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "brief", simpleWorker)
+	err := mgr.Start(t.Context(), "brief", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 	err = mgr.Stop("brief")
 	assert.NoError(t, err, "Stop failed: %v", err)
@@ -558,7 +557,7 @@ func TestWorkerInfoRunning(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "running", simpleWorker)
+	err := mgr.Start(t.Context(), "running", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	info, err := mgr.WorkerInfo("running")
@@ -586,7 +585,7 @@ func TestWorkerInfoStopped(t *testing.T) {
 
 	mgr := testManager(t)
 
-	err := mgr.Start(context.Background(), "stopped", simpleWorker)
+	err := mgr.Start(t.Context(), "stopped", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	info, err := mgr.WorkerInfo("stopped")
@@ -640,7 +639,7 @@ func TestOnStartHook(t *testing.T) {
 			mu.Unlock()
 		}))
 
-	err := mgr.Start(context.Background(), "hooked", simpleWorker)
+	err := mgr.Start(t.Context(), "hooked", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	// Give the hook time to fire.
@@ -672,7 +671,7 @@ func TestOnStopHook(t *testing.T) {
 			mu.Unlock()
 		}))
 
-	err := mgr.Start(context.Background(), "hooked", simpleWorker)
+	err := mgr.Start(t.Context(), "hooked", simpleWorker)
 	assert.NoError(t, err, "Start failed: %v", err)
 
 	err = mgr.Stop("hooked")
@@ -702,7 +701,7 @@ func TestOnStopHookWithError(t *testing.T) {
 			mu.Unlock()
 		}))
 
-	err := mgr.Start(context.Background(), "error-worker", func(lc octopus.Lifecycle) error {
+	err := mgr.Start(t.Context(), "error-worker", func(lc octopus.Lifecycle) error {
 		<-lc.Done()
 		return errors.New("worker error")
 	})
