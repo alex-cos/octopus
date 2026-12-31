@@ -56,16 +56,36 @@ func (m *Octopus) Start(ctx context.Context, id string, fn WorkerFunc, opts ...W
 		opt(&wcfg)
 	}
 
+	entry, err := m.register(ctx, id, fn, wcfg)
+	if err != nil {
+		return err
+	}
+
+	m.logger.Info("worker starting", "worker", id)
+
+	// The hook runs without the lock held so that it can call the manager.
+	if m.config.onStart != nil {
+		m.runHook("onStart", id, func() { m.config.onStart(id) })
+	}
+
+	go m.runWorker(entry)
+
+	return nil
+}
+
+// register adds a new worker entry to the registry and accounts for it in the
+// wait group. The caller must launch runWorker with the returned entry.
+func (m *Octopus) register(ctx context.Context, id string, fn WorkerFunc, wcfg workerConfig) (*workerEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	// Double-check shutdown under lock to prevent race with ShutdownAll.
 	if m.shutdown.Load() {
-		return fmt.Errorf("%w: cannot start %q", ErrManagerShutdown, id)
+		return nil, fmt.Errorf("%w: cannot start %q", ErrManagerShutdown, id)
 	}
 
 	if _, exists := m.workers[id]; exists {
-		return fmt.Errorf("%w: %q", ErrWorkerAlreadyRunning, id)
+		return nil, fmt.Errorf("%w: %q", ErrWorkerAlreadyRunning, id)
 	}
 
 	workerCtx, workerCancel := context.WithCancel(ctx) // nolint: gosec
@@ -85,15 +105,7 @@ func (m *Octopus) Start(ctx context.Context, id string, fn WorkerFunc, opts ...W
 	m.workers[id] = entry
 	m.wg.Add(1)
 
-	m.logger.Info("worker starting", "worker", id)
-
-	if m.config.onStart != nil {
-		m.config.onStart(id)
-	}
-
-	go m.runWorker(entry)
-
-	return nil
+	return entry, nil
 }
 
 // Stop gracefully stops a running worker identified by its ID. It signals the
@@ -128,9 +140,7 @@ func (m *Octopus) Stop(id string) error {
 			"timeout", entry.config.timeout,
 		)
 		// Remove from registry even on timeout — the goroutine is orphaned.
-		m.mu.Lock()
-		delete(m.workers, id)
-		m.mu.Unlock()
+		m.unregister(entry)
 		return fmt.Errorf("%w: %q after %v", ErrStopTimeout, id, entry.config.timeout)
 	}
 }
@@ -268,6 +278,33 @@ func (m *Octopus) WaitFor(id string) error {
 	return entry.getErr()
 }
 
+// unregister removes the entry from the registry, unless its ID has since been
+// taken by another worker.
+func (m *Octopus) unregister(e *workerEntry) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.workers[e.id] == e {
+		delete(m.workers, e.id)
+	}
+}
+
+// runHook calls a user hook and logs its panic instead of propagating it.
+func (m *Octopus) runHook(name, id string, hook func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			m.logger.Error("hook panicked",
+				"hook", name,
+				"worker", id,
+				"panic", r,
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+
+	hook()
+}
+
 // runWorker is the internal goroutine wrapper that executes the worker function
 // with panic recovery and automatic cleanup.
 func (m *Octopus) runWorker(e *workerEntry) {
@@ -283,21 +320,19 @@ func (m *Octopus) runWorker(e *workerEntry) {
 			e.setErr(fmt.Errorf("%w: %v", ErrWorkerPanicked, r))
 		}
 
-		// Always close done to unblock anyone waiting on this worker.
-		close(e.done)
+		// Release the worker context, whatever the reason for the exit.
+		e.cancel()
 		e.setStoppedAt(time.Now())
-
-		err := e.getErr()
-
-		// Remove from registry.
-		m.mu.Lock()
-		delete(m.workers, e.id)
-		m.mu.Unlock()
+		m.unregister(e)
 
 		// Call onStop hook after cleanup.
 		if m.config.onStop != nil {
-			m.config.onStop(e.id, err)
+			m.runHook("onStop", e.id, func() { m.config.onStop(e.id, e.getErr()) })
 		}
+
+		// Close done last: whoever waits on this worker resumes only once the
+		// cleanup is complete.
+		close(e.done)
 	}()
 
 	err := e.fn(e.lifecycle)

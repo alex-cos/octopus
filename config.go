@@ -16,9 +16,9 @@ const (
 // managerConfig holds the configuration for a Octopus.
 type managerConfig struct {
 	globalTimeout time.Duration
-	logger       *slog.Logger
-	onStart      func(id string)
-	onStop       func(id string, err error)
+	logger        *slog.Logger
+	onStart       func(id string)
+	onStop        func(id string, err error)
 }
 
 // defaultManagerConfig returns a managerConfig with sensible defaults.
@@ -55,6 +55,10 @@ func WithLogger(l *slog.Logger) ManagerOption {
 
 // WithOnStart sets a callback that is invoked when a worker starts.
 // The callback receives the worker ID. Useful for metrics (e.g., Prometheus counters).
+//
+// It runs synchronously in Start, before the worker goroutine is launched, so it
+// must not wait for that worker (Stop, WaitFor, ShutdownAll). A panic in the
+// callback is recovered and logged.
 func WithOnStart(fn func(id string)) ManagerOption {
 	return func(c *managerConfig) {
 		c.onStart = fn
@@ -64,6 +68,10 @@ func WithOnStart(fn func(id string)) ManagerOption {
 // WithOnStop sets a callback that is invoked when a worker stops.
 // The callback receives the worker ID and its exit error (nil if clean exit).
 // Useful for metrics (e.g., Prometheus counters, OpenTelemetry spans).
+//
+// It runs before Stop and WaitFor return, so its duration counts against the
+// worker timeout. It must not call ShutdownAll, which waits for the callback to
+// return. A panic in the callback is recovered and logged.
 func WithOnStop(fn func(id string, err error)) ManagerOption {
 	return func(c *managerConfig) {
 		c.onStop = fn
