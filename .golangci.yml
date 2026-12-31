@@ -432,6 +432,11 @@ linters:
     paths: []
     warn-unused: true
 
+# `golangci-lint run` also reports files that are not formatted.
+formatters:
+  enable:
+    - gofmt
+
 issues:
   # Maximum issues count per one linter.
   # Set to 0 to disable.

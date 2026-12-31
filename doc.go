@@ -8,7 +8,7 @@
 //   - Named worker goroutines with unique identifiers
 //   - Hot start/stop: dynamically add or remove workers at runtime
 //   - ShutdownAll: gracefully stop every running worker at once
-//   - Per-worker and global shutdown timeouts with fallback
+//   - Per-worker timeout for Stop and global timeout for ShutdownAll
 //   - Automatic panic recovery with stack trace logging
 //   - Thread-safe: all methods can be called from any goroutine
 //   - Integration with context.Context and log/slog
@@ -42,13 +42,13 @@
 //
 // # Quick Start
 //
-//	mgr := octopus.NewManager(ctx,
+//	mgr := octopus.NewOctopus(
 //	    octopus.WithGlobalTimeout(30*time.Second),
 //	    octopus.WithLogger(slog.Default()),
 //	)
 //
 //	// Start a worker
-//	mgr.Start("poller", func(lc octopus.Lifecycle) error {
+//	err := mgr.Start(context.Background(), "poller", func(lc octopus.Lifecycle) error {
 //	    for {
 //	        select {
 //	        case <-lc.Done():
@@ -58,11 +58,17 @@
 //	        }
 //	    }
 //	}, octopus.WithWorkerTimeout(5*time.Second))
+//	if err != nil {
+//	    return err
+//	}
 //
 //	// Hot-stop a single worker
-//	mgr.Stop("poller")
+//	if err := mgr.Stop("poller"); err != nil {
+//	    return err
+//	}
 //
 //	// Shut everything down
-//	mgr.ShutdownAll()
-//	mgr.Wait()
+//	if err := mgr.ShutdownAll(); err != nil {
+//	    return err
+//	}
 package octopus

@@ -13,7 +13,7 @@ const (
 	DefaultWorkerTimeout = 10 * time.Second
 )
 
-// managerConfig holds the configuration for a Octopus.
+// managerConfig holds the configuration for an Octopus.
 type managerConfig struct {
 	globalTimeout time.Duration
 	logger        *slog.Logger
@@ -29,11 +29,12 @@ func defaultManagerConfig() managerConfig {
 	}
 }
 
-// ManagerOption configures a Octopus.
+// ManagerOption configures an Octopus.
 type ManagerOption func(*managerConfig)
 
 // WithGlobalTimeout sets the maximum duration ShutdownAll will wait for all
-// workers to terminate before forcing cancellation. Panics if d <= 0.
+// workers to terminate before giving up and returning ErrShutdownTimeout. Panics
+// if d <= 0.
 func WithGlobalTimeout(d time.Duration) ManagerOption {
 	return func(c *managerConfig) {
 		if d <= 0 {

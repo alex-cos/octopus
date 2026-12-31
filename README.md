@@ -16,7 +16,7 @@ A thread-safe goroutine lifecycle manager for Go applications. Inspired by the [
 - **Named worker goroutines** with unique identifiers
 - **Hot start/stop**: dynamically add or remove workers at runtime
 - **ShutdownAll**: gracefully stop every running worker at once
-- **Per-worker and global shutdown timeouts** with fallback
+- **Per-worker timeout** for `Stop` and **global timeout** for `ShutdownAll`
 - **Automatic panic recovery** with stack trace logging
 - **Thread-safe**: all methods can be called from any goroutine
 - **Integration** with `context.Context` and `log/slog`
@@ -30,7 +30,7 @@ go get github.com/alex-cos/octopus
 
 ## Requirements
 
-- Go 1.25.8 or later
+- Go 1.25 or later
 
 ## Quick Start
 
@@ -99,8 +99,8 @@ err := mgr.Start(ctx, "worker-id", func(lc octopus.Lifecycle) error {
         select {
         case <-lc.Done():
             return nil
-        default:
-            // do work
+        case job := <-jobs:
+            handle(job)
         }
     }
 }, octopus.WithWorkerTimeout(10*time.Second))
@@ -112,12 +112,16 @@ err := mgr.Start(ctx, "worker-id", func(lc octopus.Lifecycle) error {
 err := mgr.Stop("worker-id")
 ```
 
+`Stop` waits for the worker and its `OnStop` hook, up to the worker timeout. On `ErrStopTimeout`, the worker is removed from the registry but its goroutine may still be running: its ID can be reused.
+
 ### Graceful Shutdown of All Workers
 
 ```go
 err := mgr.ShutdownAll()
 mgr.Wait()
 ```
+
+`ShutdownAll` is bounded by the global timeout only; worker timeouts apply to `Stop`. On `ErrShutdownTimeout`, some goroutines may still be running.
 
 ### Advanced Usage: HTTP Servers
 
@@ -133,7 +137,7 @@ func Serve(s *http.Server) octopus.WorkerFunc {
 
         select {
         case err := <-errCh:
-            if err == http.ErrServerClosed {
+            if errors.Is(err, http.ErrServerClosed) {
                 return nil
             }
             return err
@@ -176,7 +180,32 @@ ids := mgr.Workers()
 
 // Get the count of running workers
 count := mgr.Alive()
+
+// Get the start time of a running worker
+info, err := mgr.WorkerInfo("worker-id")
+
+// Block until a running worker exits, then get its error
+err = mgr.WaitFor("worker-id")
 ```
+
+A worker leaves the registry as soon as it exits. `WorkerInfo` and `WaitFor` then return `ErrWorkerNotFound`, so use `WithOnStop` to observe how every worker ended.
+
+### Hooks
+
+```go
+mgr := octopus.NewOctopus(
+    octopus.WithOnStart(func(id string) {
+        log.Printf("%s started", id)
+    }),
+    octopus.WithOnStop(func(id string, err error) {
+        log.Printf("%s stopped: %v", id, err)
+    }),
+)
+```
+
+- `OnStart` runs synchronously in `Start`, before the worker is launched. It must not wait for that worker (`Stop`, `WaitFor`, `ShutdownAll`).
+- `OnStop` runs before `Stop` and `WaitFor` return, so its duration counts against the worker timeout. It must not call `ShutdownAll`.
+- A panic in a hook is recovered and logged.
 
 ## API Reference
 
@@ -187,10 +216,12 @@ count := mgr.Alive()
 | `Start(ctx, id, fn, opts...)` | Start a named worker goroutine |
 | `Stop(id)` | Gracefully stop a single worker |
 | `ShutdownAll()` | Gracefully stop all workers |
-| `Wait()` | Block until all workers have terminated |
+| `Wait()` | Block until `ShutdownAll` has completed |
 | `IsRunning(id)` | Check if a worker is running |
 | `Workers()` | Get sorted list of running worker IDs |
 | `Alive()` | Get count of running workers |
+| `WorkerInfo(id)` | Get the state of a running worker |
+| `WaitFor(id)` | Block until a worker exits and get its error |
 
 ### Manager Options
 
@@ -198,6 +229,8 @@ count := mgr.Alive()
 | --- | --- | --- |
 | `WithGlobalTimeout(d)` | Max duration for `ShutdownAll` | 30s |
 | `WithLogger(l)` | Logger for manager and workers | `slog.Default()` |
+| `WithOnStart(fn)` | Hook called when a worker starts | none |
+| `WithOnStop(fn)` | Hook called when a worker stops | none |
 
 ### Worker Options
 
@@ -209,7 +242,7 @@ count := mgr.Alive()
 
 | Method | Description |
 | --- | --- |
-| `Done()` | Channel closed when worker should stop |
+| `Done()` | Channel closed when worker should stop, or once it has returned |
 | `Err()` | Reason for lifecycle ending (nil if not closed) |
 | `IsStopping()` | Whether a stop has been requested |
 | `Logger()` | Pre-configured `*slog.Logger` with worker ID |
@@ -220,7 +253,6 @@ count := mgr.Alive()
 | --- | --- |
 | `ErrWorkerAlreadyRunning` | Worker ID is already in use |
 | `ErrWorkerNotFound` | No worker with the given ID exists |
-| `ErrWorkerNotRunning` | Worker has already stopped or finished |
 | `ErrManagerShutdown` | Manager has been shut down, no new workers allowed |
 | `ErrWorkerPanicked` | A worker goroutine panicked |
 | `ErrShutdownTimeout` | Global shutdown timeout exceeded |

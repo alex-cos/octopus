@@ -19,7 +19,7 @@ type WorkerInfo struct {
 	ID        string
 	StartedAt time.Time
 	StoppedAt time.Time
-	Err      error
+	Err       error
 }
 
 // workerEntry is the internal representation of a running worker inside
@@ -62,6 +62,6 @@ func (w *workerEntry) getInfo() WorkerInfo {
 		ID:        w.id,
 		StartedAt: w.startedAt,
 		StoppedAt: w.stoppedAt,
-		Err:      w.err,
+		Err:       w.err,
 	}
 }

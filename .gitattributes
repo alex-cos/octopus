@@ -1,0 +1,2 @@
+# gofmt expects LF line endings, including on Windows with core.autocrlf.
+*.go text eol=lf

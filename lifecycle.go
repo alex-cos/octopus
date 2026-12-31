@@ -11,6 +11,8 @@ import (
 type Lifecycle interface {
 	// Done returns a channel that is closed when the worker should stop.
 	// Workers should select on this channel to detect shutdown requests.
+	// It is also closed once the worker function has returned, which stops any
+	// goroutine the worker started that listens on it.
 	Done() <-chan struct{}
 
 	// Err returns the reason for the lifecycle ending. It returns nil if

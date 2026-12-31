@@ -26,9 +26,8 @@ type Octopus struct {
 	once      sync.Once     // ensures ShutdownAll runs only once
 }
 
-// NewOctopus creates a new Octopus. The provided context serves as the
-// parent context for all worker goroutines. If the parent context is cancelled,
-// all workers will receive a cancellation signal.
+// NewOctopus creates a new Octopus. Each worker gets its parent context from the
+// call to Start: cancelling that context sends the worker a cancellation signal.
 func NewOctopus(opts ...ManagerOption) *Octopus {
 	cfg := defaultManagerConfig()
 	for _, opt := range opts {
@@ -146,11 +145,17 @@ func (m *Octopus) Stop(id string) error {
 }
 
 // ShutdownAll initiates a graceful shutdown of all running workers. It signals
-// every worker to stop and waits for them all to finish, respecting individual
-// worker timeouts with the global timeout as a safety net.
+// every registered worker to stop and waits for them to finish, up to the global
+// timeout. Individual worker timeouts apply to Stop only. If the global timeout
+// expires, ErrShutdownTimeout is returned and the remaining goroutines may still
+// be running.
 //
-// ShutdownAll can only be called once. Subsequent calls return immediately
-// with nil. After ShutdownAll is called, no new workers can be started.
+// A worker removed from the registry after a Stop timeout is not signalled again.
+// ShutdownAll waits for it only if other workers are still registered.
+//
+// The shutdown runs only once: later calls return nil, after waiting for the
+// first one to complete. After ShutdownAll is called, no new workers can be
+// started.
 func (m *Octopus) ShutdownAll() error {
 	var shutdownErr error
 
@@ -213,8 +218,9 @@ func (m *Octopus) ShutdownAll() error {
 	return shutdownErr
 }
 
-// Wait blocks until all workers have terminated. Typically called after
-// ShutdownAll to ensure everything is cleaned up before the process exits.
+// Wait blocks until ShutdownAll has completed. It blocks forever if ShutdownAll
+// is never called. If ShutdownAll timed out, some goroutines may still be running
+// when Wait returns.
 func (m *Octopus) Wait() {
 	<-m.shutdownC
 }
@@ -246,9 +252,10 @@ func (m *Octopus) Alive() int {
 	return len(m.workers)
 }
 
-// WorkerInfo returns the state information for a worker.
-// It provides access to timestamps and exit error.
-// Returns ErrWorkerNotFound if the worker has never existed.
+// WorkerInfo returns the state information for a registered worker. It returns
+// ErrWorkerNotFound if no worker is registered under this ID, including when it
+// has already exited. StoppedAt and Err are therefore almost always zero: use
+// WithOnStop to observe how a worker ended.
 func (m *Octopus) WorkerInfo(id string) (WorkerInfo, error) {
 	m.mu.RLock()
 	entry, exists := m.workers[id]
@@ -261,10 +268,10 @@ func (m *Octopus) WorkerInfo(id string) (WorkerInfo, error) {
 	return WorkerInfo{}, fmt.Errorf("%w: %q", ErrWorkerNotFound, id)
 }
 
-// WaitFor blocks until the worker with the given ID exits, then returns its
-// exit error (if any). It returns ErrWorkerNotFound if the worker is not
-// currently running. Useful for monitoring specific workers or synchronizing
-// on their completion.
+// WaitFor blocks until the worker with the given ID exits and its onStop hook has
+// run, then returns its exit error (if any). It returns ErrWorkerNotFound if the
+// worker is not registered, even if it ran and failed just before the call.
+// Useful for monitoring specific workers or synchronizing on their completion.
 func (m *Octopus) WaitFor(id string) error {
 	m.mu.RLock()
 	entry, exists := m.workers[id]

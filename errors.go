@@ -16,7 +16,8 @@ var (
 	ErrManagerShutdown = errors.New("manager is shut down")
 
 	// ErrWorkerPanicked indicates that a worker goroutine panicked.
-	// The original panic value is wrapped within this error.
+	// The panic value is part of the error message. It is not wrapped, so
+	// errors.Is does not match a panic value that is itself an error.
 	ErrWorkerPanicked = errors.New("worker panicked")
 
 	// ErrShutdownTimeout is returned by ShutdownAll when the global timeout

@@ -27,10 +27,11 @@ jobs:
         run: go mod download
 
       - name: Run tests
-        run: go test -v -coverprofile=coverage.out ./...
+        run: go test -v -race -coverprofile=coverage.out ./...
 
+      # One iteration each: checks that the benchmarks still run, without measuring.
       - name: Run benchmarks
-        run: go test -run=^$ -bench=. -benchmem -count=3 ./... > /dev/null 2>&1 || true
+        run: go test -run='^$' -bench=. -benchtime=1x ./...
 
       - name: Upload coverage reports to Codecov
         uses: codecov/codecov-action@v5
