@@ -106,6 +106,31 @@ err := mgr.Start(ctx, "worker-id", func(lc octopus.Lifecycle) error {
 }, octopus.WithWorkerTimeout(10*time.Second))
 ```
 
+### Using the Worker Context
+
+`lc.Context()` returns a `context.Context` derived from the one given to `Start`. Pass it to blocking calls so that stopping the worker interrupts them:
+
+```go
+err := mgr.Start(ctx, "fetcher", func(lc octopus.Lifecycle) error {
+    req, err := http.NewRequestWithContext(lc.Context(), http.MethodGet, url, nil)
+    if err != nil {
+        return err
+    }
+
+    resp, err := http.DefaultClient.Do(req)
+    if err != nil {
+        if lc.IsStopping() {
+            return nil // interrupted by Stop or ShutdownAll
+        }
+        return err
+    }
+
+    return resp.Body.Close()
+})
+```
+
+The context is cancelled as soon as the worker has to stop. Cleanup that runs after that point needs its own context, for instance `context.WithoutCancel(lc.Context())` with a timeout.
+
 ### Stopping a Single Worker
 
 ```go
@@ -242,6 +267,7 @@ mgr := octopus.NewOctopus(
 
 | Method | Description |
 | --- | --- |
+| `Context()` | `context.Context` cancelled when `Done()` is closed |
 | `Done()` | Channel closed when worker should stop, or once it has returned |
 | `Err()` | Reason for lifecycle ending (nil if not closed) |
 | `IsStopping()` | Whether a stop has been requested |

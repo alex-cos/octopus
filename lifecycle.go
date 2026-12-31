@@ -9,6 +9,13 @@ import (
 // Lifecycle is the interface passed to every worker function. It provides
 // the worker with signals about its lifecycle and a pre-configured logger.
 type Lifecycle interface {
+	// Context returns the worker's context, to be passed to the calls made by
+	// the worker (HTTP requests, database queries...). It derives from the
+	// context given to Start and is cancelled when Done is closed. Cleanup that
+	// must run after that point needs its own context, for instance one built
+	// with context.WithoutCancel.
+	Context() context.Context
+
 	// Done returns a channel that is closed when the worker should stop.
 	// Workers should select on this channel to detect shutdown requests.
 	// It is also closed once the worker function has returned, which stops any
@@ -39,6 +46,10 @@ func newWorkerLifecycle(ctx context.Context, logger *slog.Logger) *workerLifecyc
 		ctx:    ctx,
 		logger: logger,
 	}
+}
+
+func (lc *workerLifecycle) Context() context.Context {
+	return lc.ctx
 }
 
 func (lc *workerLifecycle) Done() <-chan struct{} {

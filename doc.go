@@ -31,6 +31,9 @@
 //	    }
 //	}
 //
+// Blocking calls made by a worker (HTTP requests, database queries...) should
+// receive lc.Context(), so that stopping the worker interrupts them.
+//
 // Go does not support forced termination of goroutines.
 // If a worker blocks on a syscall or infinite loop without
 // respecting the context, it cannot be stopped gracefully.
