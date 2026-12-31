@@ -205,7 +205,7 @@ func (m *Octopus) ShutdownAll() error {
 		case <-allDone:
 			m.logger.Info("shutdown complete", "workers_stopped", len(ids))
 		case <-time.After(m.config.globalTimeout):
-			m.logger.Error("shutdown timeout exceeded, forcing cancellation",
+			m.logger.Error("shutdown timeout exceeded, workers may still be running",
 				"timeout", m.config.globalTimeout,
 			)
 			shutdownErr = fmt.Errorf("%w: after %v", ErrShutdownTimeout, m.config.globalTimeout)
@@ -317,6 +317,15 @@ func (m *Octopus) runHook(name, id string, hook func()) {
 	hook()
 }
 
+// panicError turns a recovered panic value into an error matching
+// ErrWorkerPanicked. A value that is itself an error is wrapped too.
+func panicError(value any) error {
+	if err, ok := value.(error); ok {
+		return fmt.Errorf("%w: %w", ErrWorkerPanicked, err)
+	}
+	return fmt.Errorf("%w: %v", ErrWorkerPanicked, value)
+}
+
 // runWorker is the internal goroutine wrapper that executes the worker function
 // with panic recovery and automatic cleanup.
 func (m *Octopus) runWorker(e *workerEntry) {
@@ -329,7 +338,7 @@ func (m *Octopus) runWorker(e *workerEntry) {
 				"panic", r,
 				"stack", string(stack),
 			)
-			e.setErr(fmt.Errorf("%w: %v", ErrWorkerPanicked, r))
+			e.setErr(panicError(r))
 		}
 
 		// Release the worker context, whatever the reason for the exit.

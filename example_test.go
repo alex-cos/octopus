@@ -50,14 +50,14 @@ func Example() {
 	}
 
 	// Let them run a bit.
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 
 	// Get info about the cache-warmer worker.
 	info, err := mgr.WorkerInfo("cache-warmer")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Printf("cache-warmer started at %v\n", info.StartedAt)
+	fmt.Println(info.ID, "has a start time:", !info.StartedAt.IsZero())
 
 	// Hot-stop the cache warmer (poller keeps running).
 	err = mgr.Stop("cache-warmer")
@@ -83,4 +83,10 @@ func Example() {
 	}
 	mgr.Wait()
 	fmt.Println("all workers shut down")
+
+	// Output:
+	// cache-warmer has a start time: true
+	// cache-warmer stopped, poller still running: true
+	// cache-warmer restarted, workers: [cache-warmer poller]
+	// all workers shut down
 }

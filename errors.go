@@ -19,8 +19,8 @@ var (
 	ErrNilWorkerFunc = errors.New("worker function is nil")
 
 	// ErrWorkerPanicked indicates that a worker goroutine panicked.
-	// The panic value is part of the error message. It is not wrapped, so
-	// errors.Is does not match a panic value that is itself an error.
+	// The panic value is part of the error message. If it is itself an error, it
+	// is also wrapped, so that errors.Is and errors.As can match it.
 	ErrWorkerPanicked = errors.New("worker panicked")
 
 	// ErrShutdownTimeout is returned by ShutdownAll when the global timeout

@@ -3,16 +3,12 @@ package octopus_test
 import (
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alex-cos/octopus"
 )
-
-func TestMain(m *testing.M) {
-	// Suppress slog output during benchmarks.
-	m.Run()
-}
 
 func quietBenchmarkManager() *octopus.Octopus {
 	return octopus.NewOctopus(
@@ -50,14 +46,22 @@ func BenchmarkConcurrentStartStop(b *testing.B) {
 	mgr := quietBenchmarkManager()
 	ctx := b.Context()
 
+	// IDs are unique across goroutines, so that each iteration measures a
+	// successful Start and Stop.
+	var next atomic.Uint64
+
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
-		n := 0
 		for pb.Next() {
-			id := fmt.Sprintf("w-%d", n)
-			n++
-			_ = mgr.Start(ctx, id, simpleBenchmarkWorker)
-			_ = mgr.Stop(id)
+			id := fmt.Sprintf("w-%d", next.Add(1))
+			if err := mgr.Start(ctx, id, simpleBenchmarkWorker); err != nil {
+				b.Error(err)
+				return
+			}
+			if err := mgr.Stop(id); err != nil {
+				b.Error(err)
+				return
+			}
 		}
 	})
 	b.StopTimer()
@@ -73,9 +77,13 @@ func BenchmarkShutdownAll(b *testing.B) {
 		mgr := quietBenchmarkManager()
 		for j := range 100 {
 			id := fmt.Sprintf("w-%d", j)
-			_ = mgr.Start(ctx, id, simpleBenchmarkWorker)
+			if err := mgr.Start(ctx, id, simpleBenchmarkWorker); err != nil {
+				b.Fatal(err)
+			}
 		}
-		_ = mgr.ShutdownAll()
+		if err := mgr.ShutdownAll(); err != nil {
+			b.Fatal(err)
+		}
 		mgr.Wait()
 	}
 }

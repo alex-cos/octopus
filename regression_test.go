@@ -216,3 +216,38 @@ func TestStartNilFunc(t *testing.T) {
 	must(t, assert.NoError(t, mgr.ShutdownAll()))
 	assert.Zero(t, hooks.Load(), "no hook should run")
 }
+
+// --- A panic value that is an error stays reachable --------------------------
+
+func TestPanicValueIsWrapped(t *testing.T) {
+	t.Parallel()
+
+	sentinel := errors.New("sentinel")
+
+	for name, tc := range map[string]struct {
+		value   any
+		message string
+		wrapped bool
+	}{
+		"error":  {value: sentinel, message: "worker panicked: sentinel", wrapped: true},
+		"string": {value: "boom", message: "worker panicked: boom", wrapped: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			exits := make(chan error, 1)
+			mgr := octopus.NewOctopus(octopus.WithOnStop(func(_ string, err error) {
+				exits <- err
+			}))
+
+			must(t, assert.NoError(t, mgr.Start(t.Context(), "w", func(octopus.Lifecycle) error {
+				panic(tc.value)
+			})))
+
+			err := receive(t, exits)
+			assert.ErrorIs(t, err, octopus.ErrWorkerPanicked)
+			assert.EqualError(t, err, tc.message)
+			assert.Equal(t, tc.wrapped, errors.Is(err, sentinel))
+		})
+	}
+}
