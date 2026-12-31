@@ -15,6 +15,9 @@ var (
 	// has been initiated. No new workers can be registered after shutdown.
 	ErrManagerShutdown = errors.New("manager is shut down")
 
+	// ErrNilWorkerFunc is returned when Start is called with a nil WorkerFunc.
+	ErrNilWorkerFunc = errors.New("worker function is nil")
+
 	// ErrWorkerPanicked indicates that a worker goroutine panicked.
 	// The panic value is part of the error message. It is not wrapped, so
 	// errors.Is does not match a panic value that is itself an error.

@@ -45,7 +45,12 @@ func NewOctopus(opts ...ManagerOption) *Octopus {
 // Start registers and launches a new worker goroutine with the given ID.
 // If a worker with the same ID is already running, ErrWorkerAlreadyRunning
 // is returned. If the manager has been shut down, ErrManagerShutdown is returned.
+// If fn is nil, ErrNilWorkerFunc is returned.
 func (m *Octopus) Start(ctx context.Context, id string, fn WorkerFunc, opts ...WorkerOption) error {
+	if fn == nil {
+		return fmt.Errorf("%w: cannot start %q", ErrNilWorkerFunc, id)
+	}
+
 	if m.shutdown.Load() {
 		return fmt.Errorf("%w: cannot start %q", ErrManagerShutdown, id)
 	}

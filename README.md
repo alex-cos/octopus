@@ -280,6 +280,7 @@ mgr := octopus.NewOctopus(
 | `ErrWorkerAlreadyRunning` | Worker ID is already in use |
 | `ErrWorkerNotFound` | No worker with the given ID exists |
 | `ErrManagerShutdown` | Manager has been shut down, no new workers allowed |
+| `ErrNilWorkerFunc` | `Start` was called with a nil worker function |
 | `ErrWorkerPanicked` | A worker goroutine panicked |
 | `ErrShutdownTimeout` | Global shutdown timeout exceeded |
 | `ErrStopTimeout` | Individual worker stop timeout exceeded |

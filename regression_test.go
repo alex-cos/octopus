@@ -197,3 +197,22 @@ func TestOnStopCanCallManager(t *testing.T) {
 	must(t, assert.NoError(t, receive(t, results)))
 	must(t, assert.NoError(t, mgr.ShutdownAll()))
 }
+
+// --- Start rejects a nil worker function -------------------------------------
+
+func TestStartNilFunc(t *testing.T) {
+	t.Parallel()
+
+	var hooks atomic.Int32
+	mgr := octopus.NewOctopus(
+		octopus.WithOnStart(func(string) { hooks.Add(1) }),
+		octopus.WithOnStop(func(string, error) { hooks.Add(1) }),
+	)
+
+	err := mgr.Start(t.Context(), "w", nil)
+
+	assert.ErrorIs(t, err, octopus.ErrNilWorkerFunc)
+	assert.False(t, mgr.IsRunning("w"))
+	must(t, assert.NoError(t, mgr.ShutdownAll()))
+	assert.Zero(t, hooks.Load(), "no hook should run")
+}
